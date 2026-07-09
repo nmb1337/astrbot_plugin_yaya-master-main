@@ -96,7 +96,7 @@ def _install_astrbot_stubs():
 
 _install_astrbot_stubs()
 
-from main import YaYaPlugin, _find_keyword_match
+from main import YaYaPlugin, _find_keyword_match, _format_children_reply
 
 
 NODES = [
@@ -192,6 +192,14 @@ class KeywordMatchingTest(unittest.TestCase):
         self.assertTrue(event.stopped)
         self.assertEqual(len(result), 1)
         self.assertEqual(result[0].text, "  line1\rline2\rline3\rline4  ")
+
+    def test_menu_reply_contains_only_direct_children(self):
+        children = [
+            {"keyword": "子项A"},
+            {"keyword": "子项B"},
+        ]
+
+        self.assertEqual(_format_children_reply(children), "1. 子项A\r2. 子项B")
 
 
 class DirectSendTest(unittest.IsolatedAsyncioTestCase):

@@ -78,6 +78,11 @@ def _get_children(flat_nodes: list, parent_id: str | None) -> list:
     return [n for n in flat_nodes if n.get("parent_id") == parent_id]
 
 
+def _format_children_reply(children: list) -> str:
+    """Return only the matched backend node's direct child keywords."""
+    return "\r".join(f"{i}. {c['keyword']}" for i, c in enumerate(children, 1))
+
+
 def _normalize_keyword_text(value) -> str:
     return str(value or "").strip().casefold()
 
@@ -88,8 +93,7 @@ def _reply_text_for_message(value) -> str:
 
 def _to_message_chain(components: list) -> MessageChain:
     chain = MessageChain()
-    for component in components:
-        chain.message(component)
+    chain.chain.extend(components)
     return chain
 
 
@@ -367,6 +371,7 @@ class YaYaPlugin(Star):
         )
 
     async def _send_plain(self, event: AstrMessageEvent, text: str):
+        self._mark_splitter_skip(event)
         event.stop_event()
         await event.send(
             _to_message_chain([Plain(_reply_text_for_message(text))])
@@ -386,16 +391,10 @@ class YaYaPlugin(Star):
             await self._send_reply(event, parent)
             return
 
-        lines = []
-        header = _reply_text_for_message(parent.get("reply_text", ""))
-        lines.append(header if header.strip() else "请选择：")
-        for i, c in enumerate(children, 1):
-            lines.append(f"{i}. {c['keyword']}")
-        lines.append("━━━━━━━━━━")
-        lines.append("发送 返回/0 回到上一级 | 发送 退出 关闭菜单")
-        await self._send_plain(event, "\r".join(lines))
+        await self._send_plain(event, _format_children_reply(children))
 
     async def _send_reply(self, event: AstrMessageEvent, node: dict):
+        self._mark_splitter_skip(event)
         chain = self._build_reply_chain(node)
         if chain:
             if not self.config.get("use_ai_reply", False):
@@ -409,6 +408,7 @@ class YaYaPlugin(Star):
     def _render_menu(self, event: AstrMessageEvent,
                      nodes: list, parent: dict | None):
         """渲染菜单：列出当前节点的所有子节点"""
+        self._mark_splitter_skip(event)
         if not parent:
             return event.plain_result("菜单数据错误。")
         children = _get_children(nodes, parent["id"])
@@ -418,17 +418,11 @@ class YaYaPlugin(Star):
                 str(event.get_sender_id()))
             return self._render_reply(event, parent)
 
-        lines = []
-        header = _reply_text_for_message(parent.get("reply_text", ""))
-        lines.append(header if header.strip() else "请选择：")
-        for i, c in enumerate(children, 1):
-            lines.append(f"{i}. {c['keyword']}")
-        lines.append("━━━━━━━━━━")
-        lines.append("发送 返回/0 回到上一级 | 发送 退出 关闭菜单")
-        return event.plain_result("\r".join(lines))
+        return event.plain_result(_format_children_reply(children))
 
     def _render_reply(self, event: AstrMessageEvent, node: dict):
         """渲染最终回复（叶子节点：文本 + 图片）"""
+        self._mark_splitter_skip(event)
         chain = self._build_reply_chain(node)
         if chain:
             if not self.config.get("use_ai_reply", False):
@@ -458,6 +452,10 @@ class YaYaPlugin(Star):
                     logger.error(f"加载图片失败: {url}, 错误: {e}")
 
         return chain
+
+    def _mark_splitter_skip(self, event: AstrMessageEvent):
+        setattr(event, "__skip_splitter", True)
+        setattr(event, "__yaya_keyword_reply", True)
 
     async def terminate(self):
         logger.info("YaYa 多级菜单插件已卸载")
